@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<!--
+  Base de todo Reel. O /start copia este arquivo para producao/<data>/<nome>/video.html e escreve as cenas.
+  Gravar:  node render/gravar.js <pasta> --teste 0,3,7.5   (quadros soltos em <pasta>/teste/, com a zona segura desenhada)
+           node render/gravar.js <pasta>                    (todos os quadros em <pasta>/frames/)
+  Precisa no mesmo lugar: legendas.js (python tools/legendas.py <pasta>).
+  A legenda nao tem estilo padrao: preencha LEG copiando a da referencia (fonte, maiusculas, cores, destaque, caixa, posicao).
+
+  Zona de seguranca (nao mudar): conteudo de x=70 a x=970 (centro CX=520), de y=230 a y=1440.
+  Fundos e enfeites podem sangrar ate a borda. Sem marca d'agua: o @ aparece so no CTA final (cta()).
+-->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<script src="legendas.js"></script></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// ===================== constantes fixas =====================
+const W=1080,H=1920,PI=Math.PI;
+const ZONA={x0:70,x1:970,y0:230,y1:1440};          // nada importante fora daqui
+const CX=(ZONA.x0+ZONA.x1)/2, CY=(ZONA.y0+ZONA.y1)/2; // 520, 835
+const LARG=ZONA.x1-ZONA.x0;                          // 900
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let T=0, MOSTRAR_ZONA=false;                         // gravar.js --teste liga MOSTRAR_ZONA
+
+// ===================== por video: preencher =====================
+const DUR=30;                       // duracao total (s) = duracao do audio_final
+const SC=[0,4,8,12,DUR];            // inicio de cada cena (o ultimo e DUR); trocas = tools/mix.py "cenas"
+const HL=new Set([]);               // palavras da legenda em destaque (minusculas, sem acento)
+const BG='#0d0c1f', TXT='#f4ecd8', DEST='#ff6b5a', ESC='#0b0a18';  // paleta (seguir a referencia)
+const FONTE='"Arial Black","Segoe UI Black","Segoe UI",sans-serif', MONO='Consolas,"Courier New",monospace';
+// legenda: COPIAR DA REFERENCIA (nada de estilo padrao). Olhe os quadros dela e preencha cada item.
+const LEG={
+  y:1345,                 // centro da linha (dentro da zona: ate ~1390)
+  fonte:FONTE, peso:900, tam:62,
+  maiusculas:true,        // a referencia escreve em caixa alta?
+  cor:TXT,                // palavra ja falada
+  apagada:'rgba(244,236,216,0.3)',  // palavra que ainda vai ser falada (null = some ate ser falada)
+  destaque:DEST,          // cor das palavras de HL
+  atual:null,             // cor da palavra que esta sendo falada agora (karaoke; null = sem). Pode ser get atual(){...}
+  fonteDestaque:null,     // ex.: 'italic 400 70px Georgia,serif' (null = mesma fonte)
+  sublinhado:false,       // risco embaixo do destaque
+  caixa:'rgba(11,10,24,0.88)',      // fundo atras da linha (null = sem caixa)
+  contorno:null,          // cor do contorno das letras (null = sem)
+  sombra:false,
+  pontuacao:false,        // a referencia mostra a pontuacao (ponto, virgula, interrogacao)?
+  largura:null,          // largura maxima da linha (px); passou disso, quebra em mais linhas (null = uma linha so)
+  entrelinha:1.12,        // distancia entre linhas, em tamanhos de fonte (so com largura)
+};
+
+// ===================== utilitarios =====================
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const seg=(t,a,b)=>clamp((t-a)/(b-a));
+const eo=t=>1-Math.pow(1-clamp(t),3);                                       // desacelera
+const eb=t=>{t=clamp(t);const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2)}; // passa e volta
+const rnd=i=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9%]/g,'');
+const pop=(t0,d)=>eb(seg(T,t0,t0+(d||0.28)));                              // entrada com impacto
+function cena(){for(let i=SC.length-2;i>=0;i--)if(T>=SC[i])return i;return 0}
+
+function rr(x,y,w,h,r,fill,stroke,lw){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.lineWidth=lw||4;ctx.strokeStyle=stroke;ctx.stroke()}}
+function circ(x,y,r,fill,stroke,lw){ctx.beginPath();ctx.arc(x,y,r,0,PI*2);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.lineWidth=lw||4;ctx.strokeStyle=stroke;ctx.stroke()}}
+function fonte(size,mono){return `900 ${size}px ${mono?MONO:FONTE}`}
+function largura(s,size,mono){ctx.save();ctx.font=fonte(size,mono);const w=ctx.measureText(s).width;ctx.restore();return w}
+function txt(s,x,y,size,fill,align,contorno,mono){ctx.save();ctx.font=fonte(size,mono);ctx.textAlign=align||'center';ctx.textBaseline='middle';
+  if(contorno){ctx.lineJoin='round';ctx.lineWidth=size*0.18;ctx.strokeStyle=contorno;ctx.strokeText(s,x,y)}
+  ctx.fillStyle=fill;ctx.fillText(s,x,y);ctx.restore()}
+// texto em escala que nunca passa da largura da zona
+function titulo(s,y,t0,size,cor){const k=pop(t0,0.35);if(k<=0)return;const linhas=s.split('\n');size=size||120;
+  const fit=Math.min(1,(LARG-40)/Math.max(...linhas.map(l=>largura(l,size))));
+  ctx.save();ctx.translate(CX,y);ctx.scale(k*fit,k*fit);
+  linhas.forEach((l,i)=>txt(l,0,(i-(linhas.length-1)/2)*size*1.08,size,cor||TXT,'center',ESC));ctx.restore()}
+// tremida curta (impacto)
+function tremor(t0,a){return T>t0&&T<t0+0.25?Math.sin((T-t0)*80)*(a||10)*(1-(T-t0)/0.25):0}
+
+// ===================== camera: dinamica (reels) =====================
+// soco de zoom em cada troca, zoom lento, balanco leve e um soco curto em cada palavra de destaque (HL)
+let _HLT=null;
+function hlTempos(){if(_HLT)return _HLT;_HLT=typeof CH==='undefined'?[]:CH.flat().filter(w=>HL.has(norm(w.w))).map(w=>w.s);return _HLT}
+function soco(){let z=1,r=0;for(const t of hlTempos()){const d=T-t;if(d>=0&&d<0.3){const q=Math.pow(1-d/0.3,2);z+=0.07*q;r+=Math.sin(d*60)*0.012*q}}return{z,r}}
+function camera(i){const t0=SC[i],t1=SC[i+1];const p=(T-t0)/(t1-t0);const s=soco();
+  const z=(1+0.12*(1-eo(seg(T,t0,t0+0.3))))*(1+0.1*p)*s.z;
+  ctx.translate(CX+Math.sin(T*1.3)*8,CY+Math.cos(T*1.1)*8);ctx.rotate(Math.sin(T*0.9)*0.006+s.r);ctx.scale(z,z);ctx.translate(-CX,-CY)}
+function flash(){for(let i=1;i<SC.length-1;i++){const d=T-SC[i];if(d>=0&&d<0.08){ctx.fillStyle=`rgba(255,255,255,${0.35*(1-d/0.08)})`;ctx.fillRect(0,0,W,H)}}}
+
+// ===================== legendas queimadas (legendas.js) =====================
+function legendas(){if(typeof CH==='undefined')return;let c=null;
+  for(let i=0;i<CH.length;i++){const st=CH[i][0].s,nx=i+1<CH.length?CH[i+1][0].s:DUR;if(T>=st-0.05&&T<nx){c=CH[i];break}}
+  if(!c)return;const L=LEG,gap=L.tam*0.38;
+  const fn=h=>h&&L.fonteDestaque?L.fonteDestaque:`${L.peso} ${L.tam}px ${L.fonte}`;
+  const ws=c.map(w=>{const t=L.pontuacao?w.w:w.w.replace(/[.,:;?!]+$/,'');return{t:L.maiusculas?t.toUpperCase():t,s:w.s,h:HL.has(norm(w.w))}});
+  const lw=ws.map(w=>{ctx.save();ctx.font=fn(w.h);const m=ctx.measureText(w.t).width;ctx.restore();return m});
+  // quebra em linhas (LEG.largura); sem largura, tudo numa linha so
+  const lin=[[]];let acc=0;ws.forEach((w,i)=>{const add=(lin[lin.length-1].length?gap:0)+lw[i];
+    if(L.largura&&lin[lin.length-1].length&&acc+add>L.largura){lin.push([]);acc=0}
+    acc+=(lin[lin.length-1].length?gap:0)+lw[i];lin[lin.length-1].push(i)});
+  const larg=lin.map(l=>l.reduce((a,i)=>a+lw[i],0)+gap*(l.length-1));
+  const maior=Math.max(...larg),passo=L.tam*(L.entrelinha||1.12),alt=passo*(lin.length-1);
+  const k=Math.min(1,(LARG-60)/maior)*(0.72+0.28*eb(seg(T,c[0].s-0.05,c[0].s+0.16)));ctx.save();  // cada grupo entra com impacto
+  ctx.translate(CX,L.y);ctx.scale(k,k);
+  if(L.caixa)rr(-maior/2-30,-alt/2-L.tam*0.84,maior+60,alt+L.tam*1.68,18,L.caixa);
+  lin.forEach((l,j)=>{let x=-larg[j]/2;const y=-alt/2+j*passo+2;l.forEach(i=>{const w=ws[i];
+    const on=T>=w.s-0.05,agora=on&&(i+1>=ws.length||T<ws[i+1].s-0.05);
+    const cor=on?(w.h?L.destaque:(agora&&L.atual?L.atual:L.cor)):L.apagada;
+    if(cor){ctx.save();ctx.font=fn(w.h);ctx.textAlign='left';ctx.textBaseline='middle';
+      if(L.sombra){ctx.shadowColor='rgba(0,0,0,0.6)';ctx.shadowBlur=14;ctx.shadowOffsetY=4}
+      if(L.contorno){ctx.lineJoin='round';ctx.lineWidth=L.tam*0.16;ctx.strokeStyle=L.contorno;ctx.strokeText(w.t,x,y)}
+      ctx.fillStyle=cor;ctx.fillText(w.t,x,y);
+      if(L.sublinhado&&w.h&&on){ctx.fillRect(x,y+L.tam*0.53,lw[i],Math.max(3,L.tam*0.05))}ctx.restore()}
+    x+=lw[i]+gap})});
+  ctx.restore()}
+
+// ===================== CTA final (unico lugar com o @) =====================
+// palavra: palavra-chave da DM (ou null). t0: quando a cena do CTA comeca.
+function cta(t0,palavra){if(T<t0)return;
+  if(palavra){titulo('COMENTA',430,t0,110,TXT);
+    const k=pop(t0+0.5);if(k>0){const n=Math.min(palavra.length,Math.floor((T-t0-0.6)*12));
+      ctx.save();ctx.translate(CX,600);ctx.scale(k,k);rr(-330,-70,660,140,24,'#ffffff',ESC,6);
+      txt(palavra.slice(0,Math.max(0,n))+((T*3)%2<1?'|':''),0,4,84,ESC);ctx.restore()}
+    titulo('NA SUA DM',790,t0+1.6,96,DEST)}
+  const kb=pop(t0+(palavra?2.4:0.3));if(kb>0){const seg2=T>t0+(palavra?3.2:1.1);
+    ctx.save();ctx.translate(CX,palavra?1010:760);ctx.scale(kb,kb);
+    rr(-260,-70,520,140,70,seg2?'#3a3a4a':DEST);txt(seg2?'SEGUINDO ✓':'SEGUIR',0,4,64,'#fff');ctx.restore();
+    if(T>t0+(palavra?3.6:1.5))txt('@guilhermecalazans.ia',CX,palavra?1160:910,44,TXT,'center',ESC)}}
+
+// ===================== fundo =====================
+function fundo(){ctx.fillStyle=BG;ctx.fillRect(0,0,W,H)}
+
+// ===================== cenas (escrever por video) =====================
+const CENAS=[
+  ()=>{titulo('GANCHO\nGRANDE',700,0,140,DEST)},
+  ()=>{titulo('CENA 2',700,SC[1],120)},
+  ()=>{titulo('CENA 3',700,SC[2],120)},
+  ()=>{cta(SC[3],null)},
+];
+
+function zona(){ctx.save();ctx.strokeStyle='rgba(0,255,120,0.9)';ctx.lineWidth=3;ctx.setLineDash([16,10]);
+  ctx.strokeRect(ZONA.x0,ZONA.y0,LARG,ZONA.y1-ZONA.y0);ctx.beginPath();ctx.moveTo(CX,ZONA.y0);ctx.lineTo(CX,ZONA.y1);ctx.stroke();ctx.restore()}
+
+// troca de cena: a nova entra empurrando a anterior (chicote de 0,24 s)
+const TROCA=0.24;
+function desenhaCena(i,dx){ctx.save();ctx.translate(dx,0);camera(i);(CENAS[i]||(()=>{}))();ctx.restore()}
+function draw(t){T=t;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);fundo();
+  const i=cena(),d=T-SC[i];
+  if(i>0&&d<TROCA){const q=eo(d/TROCA);desenhaCena(i-1,-W*q);desenhaCena(i,W*(1-q))}else desenhaCena(i,0);
+  if(typeof FIXOS==='function')FIXOS();   // opcional: mascote/enfeites fora da camera, por cima das cenas
+  if(typeof SEM_LEGENDA==='undefined'||!SEM_LEGENDA())legendas();flash();if(MOSTRAR_ZONA)zona()}
+window.DUR=DUR;
+draw(0);
+</script></body></html>

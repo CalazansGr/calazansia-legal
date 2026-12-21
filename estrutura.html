@@ -1,0 +1,66 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Estrutura completa: Claude, Drive, Supabase, Instagram e TikTok</title>
+<style>body{font-family:system-ui,sans-serif;max-width:800px;margin:40px auto;padding:0 16px;line-height:1.6;color:#111}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:1.8em}code,pre{background:#f2f2f2;border-radius:4px}code{padding:1px 5px}pre{padding:10px;overflow:auto}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:6px 10px;text-align:left}</style></head><body>
+<p><a href="index.html">&larr; início</a></p>
+<h1>Estrutura completa do projeto</h1>
+<p>Este é o sistema por trás do perfil <b>@guilhermecalazans.ia</b>, operado pelo Claude Code. Tudo o que está aqui pode ser copiado e adaptado: o comando <code>/start</code>, o painel (Fila em Kanban e Config), as ferramentas de vídeo, as funções do Supabase e a publicação no Instagram e no TikTok. O código completo, sem segredos, está em <a href="https://github.com/CalazansGr/calazansia-legal/tree/main/projeto"><code>projeto/</code></a>.</p>
+
+<h2>Visão geral do fluxo</h2>
+<pre>Drive (referências)  →  /start (Claude)  →  Supabase (fila)  →  Painel (você aprova)
+                                                    │
+                                    agendador (cron) ├─→ Instagram (publica sozinho)
+                                                    └─→ TikTok (rascunho na Caixa de entrada)</pre>
+<ol>
+<li><b>Você é o radar.</b> Salva vídeos e carrosséis que bombaram em pastas do Google Drive.</li>
+<li><b>Você digita <code>/start</code></b> no Claude Code. Ele sorteia uma referência, analisa (imagem e som, com medidas), refaz o conteúdo no mesmo formato com roteiro, imagens e voz próprios, gera a legenda e deixa o post como rascunho.</li>
+<li><b>Você aprova no painel.</b> A Fila é um Kanban por dia: arrasta o post para um dia e um horário.</li>
+<li><b>O agendador publica.</b> No horário, o Instagram é publicado sozinho; em até 5 minutos o mesmo vídeo vai para o seu TikTok.</li>
+<li><b>Arrumação automática.</b> Depois de publicado, o arquivo final fica guardado no Drive e a referência usada é apagada.</li>
+</ol>
+
+<h2>Google Drive</h2>
+<p>O Drive (cliente de desktop, unidade <code>G:</code>) é a caixa de entrada e o arquivo morto:</p>
+<table><tr><th>Pasta</th><th>Para que serve</th></tr>
+<tr><td><code>Referências Vídeos</code></td><td>Vídeos virais que você solta; o <code>/start</code> sorteia um por vez.</td></tr>
+<tr><td><code>Referências Carrossel</code></td><td>Carrosséis virais, a mesma ideia.</td></tr>
+<tr><td><code>Meus Vídeos</code></td><td>Vídeos finais já publicados (guardados).</td></tr>
+<tr><td><code>Meus Carrosséis</code></td><td>Slides finais já publicados.</td></tr></table>
+<p>O <code>tools/arrumar.py</code> faz a limpeza: guarda o final, apaga a referência usada e limpa as pastas temporárias.</p>
+
+<h2>O comando /start</h2>
+<p>As instruções completas estão em <a href="https://github.com/CalazansGr/calazansia-legal/blob/main/projeto/.claude/commands/start.md"><code>projeto/.claude/commands/start.md</code></a>. É um arquivo de comando do Claude Code (pasta <code>.claude/commands</code>). Ele define o passo a passo, as regras (não publica sozinho, sem checagem de fatos, zona de segurança do vídeo, som igual ao da referência) e a produção do vídeo com as ferramentas de <code>tools/</code>.</p>
+
+<h2>Painel (Fila em Kanban e Config)</h2>
+<p><a href="https://github.com/CalazansGr/calazansia-legal/blob/main/projeto/painel/index.html"><code>projeto/painel/index.html</code></a> é uma página única que conversa com o Supabase.</p>
+<ul>
+<li><b>Fila:</b> colunas por dia (Rascunhos, hoje, amanhã...). Aprovar agenda no próximo horário livre; arrastar muda o dia; o horário se edita no cartão.</li>
+<li><b>Métricas:</b> views, curtidas, comentários, salvamentos e compartilhamentos, com a mediana.</li>
+<li><b>Config:</b> conexão com o Instagram e com o TikTok, pausa, aprovação manual ou automática e eventos recentes.</li>
+</ul>
+<p>Para usar, troque <code>SEU_PROJETO</code> e <code>SUA_CHAVE_PUBLICA_DO_SUPABASE</code> no começo do script e abra com <code>Abrir painel.bat</code> (servidor local em <code>localhost:8765</code>). O acesso é limitado a admins pelo login do Supabase.</p>
+
+<h2>Supabase (banco e funções)</h2>
+<table><tr><th>Função</th><th>O que faz</th></tr>
+<tr><td><code>ig-publish</code></td><td>Publica o post agendado no Instagram (Reel ou carrossel).</td></tr>
+<tr><td><code>ig-webhook</code></td><td>Responde comentários com a palavra-chave e manda a DM com os links (só para quem segue).</td></tr>
+<tr><td><code>ig-metrics</code>, <code>ig-setup</code>, <code>ig-subscribe</code></td><td>Métricas, conexão da conta e assinatura do webhook.</td></tr>
+<tr><td><code>tt-auth</code></td><td>Login do TikTok (Login Kit); guarda os tokens.</td></tr>
+<tr><td><code>tt-publish</code></td><td>Envia o vídeo ao TikTok (rascunho na Caixa de entrada ou direto).</td></tr></table>
+<p>As tabelas e o agendador (cron) estão em <code>projeto/supabase/migrations</code>. As credenciais ficam na tabela <code>secrets</code>, sem acesso público.</p>
+
+<h2>Produção de vídeo (pasta tools e render)</h2>
+<ul>
+<li><code>analisar_video.py</code> e <code>ouvir.py</code>: medem imagem e som da referência.</li>
+<li><code>voz.py</code>, <code>alinhar.py</code>, <code>legendas.py</code>: voz (ElevenLabs), tempo de cada palavra e legendas queimadas.</li>
+<li><code>sfx.py</code>, <code>sons.py</code>, <code>mix.py</code>: efeitos e mixagem com volume relativo à voz.</li>
+<li><code>render/modelo.html</code>, <code>gravar.js</code>, <code>3d/</code>: o vídeo é uma página HTML renderizada quadro a quadro (inclusive 3D com three.js); <code>montar.py</code> junta tudo em MP4.</li>
+</ul>
+
+<h2>Instagram e TikTok</h2>
+<ul>
+<li><b>Instagram:</b> publica sozinho pela API oficial. Comentário com a palavra-chave do vídeo dispara a DM com os links.</li>
+<li><b>TikTok:</b> o TikTok não tem DM automática, então a legenda do TikTok aponta para o Instagram. O vídeo chega como rascunho na Caixa de entrada e você finaliza no app; a legenda é copiada do painel. Guia: <a href="guia.html">guia.html</a>.</li>
+</ul>
+
+<h2>O que ficou de fora de propósito</h2>
+<p>Tokens, chaves, senhas, o ID do projeto Supabase, o banco de sons e os vídeos. Onde aparece <code>SEU_PROJETO</code>, coloque o seu.</p>
+</body></html>

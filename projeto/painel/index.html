@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel @guilhermecalazans.ia</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="acesso.local.js" onerror="void 0"></script>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#272b35;--tx:#e8eaf0;--mut:#8b91a1;--ac:#7c8cff;--ok:#3ecf8e;--warn:#f5a524;--bad:#f0616d}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-size:16px;margin:0;flex:1}nav{display:flex;gap:6px;padding:10px 20px;flex-wrap:wrap}
+button,select,input,textarea{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 11px}
+button{cursor:pointer}button.on,button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+button.bad{border-color:var(--bad);color:var(--bad)}main{padding:0 20px 40px;max-width:1100px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden}
+th,td{padding:9px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--mut);font-weight:500}
+.tag{padding:2px 8px;border-radius:99px;font-size:12px;background:var(--line)}
+.published{color:var(--ok)}.failed,.expired{color:var(--bad)}.scheduled,.approved{color:var(--warn)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0}
+#login{max-width:340px;margin:12vh auto;display:grid;gap:10px}.pause{padding:6px 12px;border-radius:99px;font-weight:600}
+.mut{color:var(--mut)}textarea{width:100%;min-height:70px}label{display:block;margin:8px 0 3px;color:var(--mut);font-size:12px}
+.kanban{display:flex;gap:12px;overflow-x:auto;padding-bottom:12px;align-items:flex-start}
+.col{flex:0 0 270px;background:#13161c;border:1px solid var(--line);border-radius:12px;padding:10px;min-height:200px}
+.col.hoje{border-color:var(--ac)}.col.alvo{background:#1b2030;border-style:dashed}
+.col h3{font-size:13px;margin:2px 2px 10px;display:flex;justify-content:space-between;align-items:center;text-transform:capitalize}
+.kc{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--mut);border-radius:9px;padding:10px;margin-bottom:8px;display:grid;gap:6px}
+.kc{color:var(--tx)!important}.kc[draggable=true]{cursor:grab}.kc.published{border-left-color:var(--ok)}.kc.scheduled,.kc.approved{border-left-color:var(--warn)}.kc.failed{border-left-color:var(--bad)}.kc.draft{border-left-color:var(--ac)}
+.kt{display:flex;gap:8px;align-items:center;font-size:12px}.kt input{padding:2px 6px;width:auto}.st{font-weight:600}.st.draft{color:var(--ac)}
+.kb{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.kb button{padding:4px 9px;font-size:12px}.vazio,.dica{font-size:12px;padding:4px 2px 8px}
+main.largo{max-width:none}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h1>Painel @guilhermecalazans.ia</h1>
+  <input id="em" type="email" placeholder="e-mail" autocomplete="username">
+  <input id="pw" type="password" placeholder="senha" autocomplete="current-password">
+  <button class="pri" onclick="entrar()">Entrar</button><div id="lerr" class="mut"></div>
+</div>
+<div id="app" hidden>
+  <header><h1>@guilhermecalazans.ia</h1><span id="fase" class="tag"></span>
+    <button id="pausebtn" class="pause" onclick="alternarPausa()"></button><button onclick="sair()">Sair</button></header>
+  <nav id="tabs"></nav><main id="view"></main>
+</div>
+<script>
+const SB_URL='https://SEU_PROJETO.supabase.co', SB_KEY='SUA_CHAVE_PUBLICA_DO_SUPABASE';
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const abas={fila:'Fila',auto:'Palavras-chave',metricas:'Métricas',config:'Ajustes'};
+let aba='fila', cfg={};
+async function init(){
+  let {data:{session}}=await sb.auth.getSession();
+  if(!session&&window.ACESSO){const r=await sb.auth.signInWithPassword({email:window.ACESSO.email,password:window.ACESSO.senha});session=r.data&&r.data.session}
+  if(!session){$('#login').hidden=false;$('#app').hidden=true;return}
+  const {data:adm}=await sb.rpc('is_admin');
+  if(!adm){await sb.auth.signOut();$('#lerr').textContent='Esta conta não tem acesso.';$('#login').hidden=false;return}
+  $('#login').hidden=true;$('#app').hidden=false;
+  $('#tabs').innerHTML=Object.entries(abas).map(([k,v])=>`<button data-k="${k}" onclick="ir('${k}')">${v}</button>`).join('');
+  await cfgLoad();ir(aba);
+}
+async function entrar(){
+  const {error}=await sb.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});
+  if(error){$('#lerr').textContent='Falhou: '+error.message;return}init();
+}
+async function sair(){await sb.auth.signOut();location.reload()}
+async function cfgLoad(){
+  const {data}=await sb.from('settings').select('*');cfg=Object.fromEntries((data||[]).map(r=>[r.key,r.value]));
+  const p=cfg.paused===true;const b=$('#pausebtn');
+  b.textContent=p?'PAUSADO · clique para liberar':'ATIVO · clique para pausar';
+  b.style.background=p?'var(--warn)':'var(--ok)';b.style.color='#000';b.style.border='0';
+  $('#fase').textContent='';
+}
+async function setCfg(k,v){await sb.from('settings').upsert({key:k,value:v,updated_at:new Date().toISOString()});await cfgLoad()}
+async function alternarPausa(){
+  if(cfg.paused===true && !confirm('Liberar as publicações automáticas e as DMs?'))return;
+  await setCfg('paused',!(cfg.paused===true));if(aba==='config')ir('config')
+}
+function ir(k){aba=k;$('#view').classList.toggle('largo',k==='fila');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));({fila,auto,metricas,config})[k]()}
+const dt=s=>s?new Date(s).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'—';
+
+const TZ='America/Sao_Paulo';
+const diaDe=d=>new Date(d).toLocaleDateString('sv',{timeZone:TZ});
+const horaDe=d=>new Date(d).toLocaleTimeString('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'});
+const quando=(dia,hm)=>new Date(`${dia}T${hm}:00-03:00`);
+const somaDia=(dia,n)=>{const d=new Date(dia+'T12:00:00-03:00');d.setDate(d.getDate()+n);return diaDe(d)};
+const nomeDia=(dia,hoje)=>{const r={[somaDia(hoje,-1)]:'Ontem',[hoje]:'Hoje',[somaDia(hoje,1)]:'Amanhã'}[dia];
+  const f=new Date(dia+'T12:00:00-03:00').toLocaleDateString('pt-BR',{timeZone:TZ,weekday:'short',day:'2-digit',month:'2-digit'});return r?`${r} · ${f}`:f};
+const ROT={draft:'rascunho',approved:'aprovado',scheduled:'agendado',publishing:'publicando',published:'publicado',failed:'falhou'};
+let posts=[];
+async function fila(){
+  const {data}=await sb.from('posts').select('*').not('status','in','(discarded,expired)').order('scheduled_at',{ascending:true,nullsFirst:true}).limit(200);
+  const hoje=diaDe(new Date()), desde=somaDia(hoje,-2);
+  posts=(data||[]).filter(p=>!(p.status==='published'&&p.scheduled_at&&diaDe(p.scheduled_at)<desde));
+  const semDia=posts.filter(p=>!p.scheduled_at||['draft','approved','failed'].includes(p.status));
+  const comDia=posts.filter(p=>!semDia.includes(p));
+  const dias=new Set([hoje,somaDia(hoje,1),somaDia(hoje,2)]);comDia.forEach(p=>dias.add(diaDe(p.scheduled_at)));
+  const col=(chave,titulo,lista,extra='')=>`<section class="col${chave===hoje?' hoje':''}" data-dia="${chave}" ondragover="event.preventDefault();this.classList.add('alvo')" ondragleave="this.classList.remove('alvo')" ondrop="soltar(event,'${chave}')">
+    <h3>${titulo}<span class="tag">${lista.length}</span></h3>${extra}${lista.map(cartao).join('')||'<div class="mut vazio">Arraste um post para cá</div>'}</section>`;
+  $('#view').innerHTML=`<div class="kanban">${col('rascunhos','Rascunhos',semDia,'<div class="mut dica">Aprovar agenda no próximo horário livre de hoje. Ou arraste para um dia.</div>')}
+    ${[...dias].sort().map(d=>col(d,nomeDia(d,hoje),comDia.filter(p=>diaDe(p.scheduled_at)===d).sort((a,b)=>new Date(a.scheduled_at)-new Date(b.scheduled_at)))).join('')}</div>`;
+}
+function cartao(p){
+  const mexe=['draft','approved','scheduled','failed'].includes(p.status);
+  const hora=p.scheduled_at?(p.status==='scheduled'?`<input type="time" value="${horaDe(p.scheduled_at)}" onchange="mudarHora('${p.id}',this.value)">`:`<b>${horaDe(p.scheduled_at)}</b>`):'';
+  return `<article class="kc ${p.status}"${mexe?` draggable="true" ondragstart="event.dataTransfer.setData('id','${p.id}')"`:''}>
+    <div class="kt">${hora}<span class="st ${p.status}">${ROT[p.status]||p.status}</span><span class="mut">${p.format==='carousel'?'carrossel':p.format}</span></div>
+    <b>${esc(p.title)}</b>${p.error?`<div style="color:var(--bad)">${esc(p.error)}</div>`:''}
+    <div class="kb">${p.ig_permalink?`<a style="color:var(--ac)" target="_blank" href="${esc(p.ig_permalink)}">ver no Instagram</a>`:''}${p.tt_status?`<span class="mut" title="${esc(p.tt_error||'')}">TikTok: ${({pending:'na fila',publishing:'enviando',published:'publicado',draft_sent:'rascunho no app',failed:'falhou'})[p.tt_status]}</span>`:''}${['pending','publishing','draft_sent'].includes(p.tt_status)?`<button onclick="copiarTT('${p.id}',this)">Copiar legenda TikTok</button>`:''}
+    ${mexe?`${['draft','failed'].includes(p.status)?`<button class="pri" onclick="postAcao('${p.id}','approved')">Aprovar</button>`:`<button onclick="postAcao('${p.id}','draft')">Tirar da fila</button>`}<button class="bad" onclick="postAcao('${p.id}','discarded')">Descartar</button>`:''}</div></article>`;
+}
+async function postAcao(id,status){
+  const u={status};if(status==='draft')u.scheduled_at=null;
+  await sb.from('posts').update(u).eq('id',id);fila();
+}
+async function salvarQuando(id,ts){
+  if(ts<=new Date(Date.now()+120000)){alert('Esse horário já passou. Escolha outro.');return fila()}
+  const p=posts.find(x=>x.id===id);
+  if(p&&p.expires_at&&ts>new Date(p.expires_at)){alert('Passa da validade do post ('+dt(p.expires_at)+').');return fila()}
+  const {error}=await sb.from('posts').update({status:'scheduled',scheduled_at:ts.toISOString()}).eq('id',id);
+  if(error)alert('Não salvou: '+error.message);fila();
+}
+function mudarHora(id,hm){const p=posts.find(x=>x.id===id);if(p&&hm)salvarQuando(id,quando(diaDe(p.scheduled_at),hm))}
+function soltar(ev,dia){
+  ev.preventDefault();ev.currentTarget.classList.remove('alvo');
+  const p=posts.find(x=>x.id===ev.dataTransfer.getData('id'));if(!p)return;
+  if(dia==='rascunhos'){if(p.status!=='draft')postAcao(p.id,'draft');return}
+  if(p.scheduled_at&&p.status==='scheduled'){if(diaDe(p.scheduled_at)!==dia)salvarQuando(p.id,quando(dia,horaDe(p.scheduled_at)));return}
+  // rascunho solto num dia: primeiro horário dos slots livre, no futuro e a 2 h dos outros posts do dia
+  const ocup=posts.filter(x=>x.scheduled_at&&['scheduled','publishing','published'].includes(x.status)).map(x=>new Date(x.scheduled_at));
+  const slots=(Array.isArray(cfg.slots)?cfg.slots:[]).map(hm=>quando(dia,hm)).sort((a,b)=>a-b);
+  const livre=slots.find(t=>t>new Date(Date.now()+120000)&&ocup.every(o=>Math.abs(o-t)>=7200000));
+  if(!livre){alert('Esse dia não tem horário livre (2 h entre posts). Arraste e depois ajuste a hora, ou escolha outro dia.');return}
+  salvarQuando(p.id,livre);
+}
+async function auto(){
+  const {data}=await sb.from('automations').select('*,posts(title)').order('created_at',{ascending:false});
+  const {data:dels}=await sb.from('deliveries').select('status');
+  const c=s=>(dels||[]).filter(d=>d.status===s).length;
+  $('#view').innerHTML=`<div class="row"><span class="tag">DMs enviadas: ${c('sent')}</span><span class="tag">Falhas: ${c('failed')}</span></div>
+  ${(data||[]).map(a=>`<div class="card"><b>${esc(a.posts?.title||'sem post')}</b> · palavras: <b>${esc((a.keywords||[]).join(', '))}</b>
+  <label>Respostas públicas (uma por linha, varia sozinho)</label><textarea id="pr-${a.id}">${esc((a.public_replies||[]).join('\n'))}</textarea>
+  <label>Texto da DM (abre quente, entrega os links e pede para seguir)</label><textarea id="dm-${a.id}">${esc(a.dm_text)}</textarea>
+  <div class="row"><label style="margin:0"><input type="checkbox" id="en-${a.id}" ${a.enabled?'checked':''}> ativa</label><button onclick="salvarAuto('${a.id}')">Salvar</button></div></div>`).join('')||'<p class="mut">Nenhuma regra ainda. Quando um post tiver entrega por DM, ela aparece aqui.</p>'}`;
+}
+async function salvarAuto(id){
+  await sb.from('automations').update({public_replies:$('#pr-'+id).value.split('\n').map(s=>s.trim()).filter(Boolean),dm_text:$('#dm-'+id).value,enabled:$('#en-'+id).checked}).eq('id',id);
+  alert('Salvo');
+}
+async function metricas(){
+  const {data}=await sb.from('post_metrics').select('*,posts(title,format)').order('captured_at',{ascending:false}).limit(100);
+  const v=(data||[]).filter(m=>m.window_label==='24h'&&m.views!=null).map(m=>m.views).sort((a,b)=>a-b);
+  const med=v.length?v[Math.floor(v.length/2)]:null;
+  $('#view').innerHTML=`<div class="row"><span class="tag">Mediana de views (24h): ${med??'—'}</span><span class="mut">vencedor = mais de 3x a mediana · fórmula some se os últimos posts ficarem abaixo de 1,5x</span></div>
+  <table><tr><th>Post</th><th>Janela</th><th>Views</th><th>Curtidas</th><th>Coment.</th><th>Salv.</th><th>Comp.</th><th>x mediana</th></tr>
+  ${(data||[]).map(m=>`<tr><td>${esc(m.posts?.title)}</td><td>${m.window_label}</td><td>${m.views??'—'}</td><td>${m.likes??'—'}</td><td>${m.comments??'—'}</td><td>${m.saves??'—'}</td><td>${m.shares??'—'}</td><td>${med&&m.views!=null?(m.views/med).toFixed(1)+'x':'—'}</td></tr>`).join('')||'<tr><td colspan=8 class="mut">Sem métricas ainda.</td></tr>'}</table>`;
+}
+async function config(){
+  const {st}=await conexao();const {data:wh}=await sb.rpc('webhook_info');const vt=wh?.[0]?.verify_token||'';
+  const {data}=await sb.from('events').select('*').order('at',{ascending:false}).limit(30);
+  $('#view').innerHTML=`<div class="card"><b>Conexão com o Instagram</b> <span class="tag ${st.IG_USER_ID?'published':''}">${st.IG_USER_ID?'conectado':'não conectado'}</span>
+  <div class="mut">Cole o token da Meta. É o único dado obrigatório. O painel testa e descobre a conta sozinho.</div>
+  <div class="row"><input id="tk" type="password" autocomplete="off" placeholder="token (deixe vazio para só testar de novo)" style="flex:1;min-width:220px"><button class="pri" onclick="salvarToken()">Salvar e testar</button></div>
+  <div id="idbox" hidden><label>ID da conta do Instagram (aparece junto da conta na tela de gerar token). Só se o teste pedir.</label><input id="uid" inputmode="numeric" style="width:100%" placeholder="só números"></div><div id="tkmsg" class="mut"></div></div>
+  <details class="card"><summary><b>Avançado:</b> responder comentários com DM</summary>
+  <div class="mut" style="margin-top:8px">Só precisa disso nos posts com palavra-chave. Na Meta, cadastre o webhook com estes dois dados:</div>
+  <label>Endereço (URL de callback)</label><input readonly style="width:100%" value="${SB_URL}/functions/v1/ig-webhook" onclick="this.select()">
+  <label>Token de verificação</label><input readonly style="width:100%" value="${esc(vt)}" onclick="this.select()">
+  <label>Chave secreta do app (Meta, Configurações do app, Básico) ${st.APP_SECRET?'· salva':'· não salva'}</label>
+  <div class="row"><input id="as" type="password" autocomplete="off" style="flex:1;min-width:220px"><button onclick="salvarApp()">Salvar</button></div></details>
+  <div class="card"><b>Conexão com o TikTok</b> <span class="tag ${st.TT_REFRESH_TOKEN?'published':''}">${st.TT_REFRESH_TOKEN?'conectado':'não conectado'}</span>
+  <div class="mut">Todo post que sai no Instagram sai também no TikTok. Cole o Client key e o Client secret do app (TikTok for Developers) e clique em Conectar.</div>
+  <label>Client key ${st.TT_CLIENT_KEY?'· salvo':''}</label><input id="ttk" autocomplete="off" style="width:100%">
+  <label>Client secret ${st.TT_CLIENT_SECRET?'· salvo':''}</label><input id="tts" type="password" autocomplete="off" style="width:100%">
+  <label>Modo</label><select id="ttm"><option value="draft">Rascunho no app do TikTok (você toca em Publicar)</option><option value="direct">Direto (privado até o TikTok auditar o app)</option></select>
+  <div class="row"><button onclick="salvarTT()">Salvar</button><button class="pri" onclick="conectarTT()">Conectar TikTok</button></div><div id="ttmsg" class="mut"></div></div>
+  <div class="card"><b>Aprovação</b> <span class="tag ${cfg.auto_approve===true?'published':''}">${cfg.auto_approve===true?'automático':'manual'}</span>
+  <div class="mut">Manual: nada é agendado sem você clicar em Aprovar na Fila. Automático: o que o Claude produz já entra nos horários sozinho.</div>
+  <div class="row"><button onclick="setCfg('auto_approve',${cfg.auto_approve===true?'false':'true'}).then(config)">${cfg.auto_approve===true?'Voltar para manual':'Ligar modo automático'}</button></div></div>
+  
+  <div class="card"><b>Eventos recentes</b>${(data||[]).map(e=>`<div class="mut">${dt(e.at)} · ${esc(e.kind)} ${esc(JSON.stringify(e.detail||{})).slice(0,120)}</div>`).join('')||'<div class="mut">nenhum</div>'}</div>`;
+}
+async function conexao(){
+  const {data}=await sb.rpc('secret_status');
+  const st=Object.fromEntries((data||[]).map(r=>[r.key,r.updated_at]));
+  return {st};
+}
+async function salvarToken(){
+  const v=$('#tk').value.trim();
+  if(v){$('#tkmsg').textContent='Salvando…';const {error}=await sb.rpc('save_secret',{k:'IG_TOKEN',v});
+    if(error){$('#tkmsg').textContent='Erro: '+error.message;return}}
+  $('#tkmsg').textContent='Testando com a Meta…';
+  const {data,error:e2}=await sb.functions.invoke('ig-setup',{body:{user_id:$('#uid').value.trim()}});
+  if(e2||!data?.ok){
+    if(data?.precisaId)$('#idbox').hidden=false;
+    $('#tkmsg').innerHTML='<span style="color:var(--bad)">Não funcionou. '+esc(data?.erro||e2?.message||'')+(data?.precisaId?' <br>Digite o ID da conta acima e clique de novo.':'')+'</span>';return}
+  $('#tkmsg').innerHTML='<span style="color:var(--ok)">Conectado como @'+esc(data.username||'?')+'</span>';$('#tk').value='';
+}
+async function copiarTT(id,btn){
+  const p=posts.find(x=>x.id===id);const t=(p&&(p.tt_caption||p.caption))||'';
+  try{await navigator.clipboard.writeText(t);btn.textContent='Copiada ✓'}catch(e){prompt('Copie a legenda:',t)}
+}
+async function salvarTT(){
+  for(const [k,id] of [['TT_CLIENT_KEY','#ttk'],['TT_CLIENT_SECRET','#tts']]){const v=$(id).value.trim();
+    if(v){const {error}=await sb.rpc('save_secret',{k,v});if(error){$('#ttmsg').textContent='Erro: '+error.message;return}}}
+  const {error}=await sb.rpc('save_secret',{k:'TT_MODE',v:$('#ttm').value});
+  $('#ttmsg').textContent=error?'Erro: '+error.message:'Salvo';
+}
+async function conectarTT(){
+  await salvarTT();
+  const {data,error}=await sb.rpc('tt_auth_url');
+  if(error){$('#ttmsg').textContent='Erro: '+error.message;return}
+  window.open(data,'_blank');
+}
+async function salvarApp(){
+  const v=$('#as').value.trim();if(!v){alert('Cole a chave primeiro.');return}
+  const {error}=await sb.rpc('save_secret',{k:'APP_SECRET',v});
+  alert(error?'Erro: '+error.message:'Salvo');if(!error)config();
+}
+sb.auth.onAuthStateChange(()=>{});init();
+</script>
+</body>
+</html>

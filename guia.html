@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Guia: conectar o Claude ao TikTok</title>
+<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.6;color:#111}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:1.8em}code,pre{background:#f2f2f2;border-radius:4px}code{padding:1px 5px}pre{padding:10px;overflow:auto}</style></head><body>
+<p><a href="index.html">&larr; início</a></p>
+<h1>Guia: conectar o Claude ao TikTok</h1>
+<p>Você vai precisar de uma conta do TikTok, uma conta no <a href="https://supabase.com">Supabase</a> e o Claude Code. Tempo: cerca de 30 minutos.</p>
+
+<h2>1. Crie o seu app no TikTok</h2>
+<ol>
+<li>Entre em <a href="https://developers.tiktok.com">developers.tiktok.com</a> com a sua conta, crie uma organização e clique em <b>Connect an app</b> (tipo <b>Outro</b>).</li>
+<li>Em <b>Products</b>, adicione <b>Login Kit</b> e <b>Content Posting API</b>. Em <b>Scopes</b>: <code>user.info.basic</code>, <code>video.upload</code> e, se quiser postar direto, <code>video.publish</code>.</li>
+<li>No Login Kit, cadastre a Redirect URI: <code>https://SEU_PROJETO.supabase.co/functions/v1/tt-auth</code></li>
+<li>Para testar sem revisão, crie um <b>Sandbox</b> e adicione a sua conta como <b>Target user</b>. Anote o <b>Client key</b> e o <b>Client secret</b> do Sandbox.</li>
+</ol>
+
+<h2>2. Crie o projeto no Supabase</h2>
+<ol>
+<li>Crie um projeto novo. Em <b>SQL Editor</b>, rode o arquivo <a href="https://github.com/CalazansGr/calazansia-legal/blob/main/codigo/schema.sql"><code>schema.sql</code></a> (troque <code>SEU_PROJETO</code> pela referência do seu projeto).</li>
+<li>Grave os segredos (os seus valores):
+<pre>insert into public.secrets(key, value) values
+  ('CRON_SECRET', 'uma-senha-longa-e-aleatoria'),
+  ('TT_CLIENT_KEY', '...'),
+  ('TT_CLIENT_SECRET', '...'),
+  ('TT_MODE', 'draft');</pre></li>
+<li>Publique as funções <a href="https://github.com/CalazansGr/calazansia-legal/blob/main/codigo/tt-auth.ts"><code>tt-auth</code></a> e <a href="https://github.com/CalazansGr/calazansia-legal/blob/main/codigo/tt-publish.ts"><code>tt-publish</code></a> com <code>verify_jwt</code> desligado (elas se protegem sozinhas: <code>tt-auth</code> com um código de uso único e <code>tt-publish</code> com o <code>CRON_SECRET</code>). Peça ao Claude: "publique estas duas funções no meu projeto Supabase".</li>
+</ol>
+
+<h2>3. Conecte a sua conta</h2>
+<ol>
+<li>No SQL Editor: <code>select public.tt_auth_url();</code> copie o endereço, abra no navegador e autorize o app na sua conta do TikTok.</li>
+<li>Deve aparecer "TikTok conectado". Os tokens ficam só no seu banco (tabela <code>secrets</code>, sem acesso público).</li>
+</ol>
+
+<h2>4. Mande um vídeo</h2>
+<ol>
+<li>Peça ao Claude para gerar o vídeo e subir o arquivo MP4 no bucket <code>outbox</code> do seu Supabase.</li>
+<li>Crie o post: <pre>insert into public.posts(title, caption, status, published_at, tt_status, tt_outbox_path)
+values ('Meu vídeo', 'Minha legenda #ia', 'published', now(), 'pending', 'pasta/video.mp4');</pre></li>
+<li>Em até 5 minutos o <code>tt-publish</code> envia o vídeo. No modo <code>draft</code>, ele chega na sua Caixa de entrada do TikTok para você finalizar e publicar. A legenda não vai junto no rascunho (limitação da API do TikTok), então cole-a no app.</li>
+</ol>
+
+<h2>Segurança</h2>
+<ul>
+<li>Nenhum segredo vai para o repositório. Client secret e tokens ficam só no seu banco.</li>
+<li>Cada pessoa usa o próprio app do TikTok e a própria conta. Não há servidor central nem compartilhamento de credenciais.</li>
+<li>Você revoga o acesso a qualquer momento em TikTok &gt; Configurações &gt; Segurança e permissões &gt; Apps e serviços.</li>
+</ul>
+</body></html>

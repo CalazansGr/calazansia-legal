@@ -1,0 +1,40 @@
+# Segredos: nunca vão para o GitHub
+token.txt
+*.token
+.env
+.env.*
+secrets/
+
+# Backups e arquivos pesados
+*.zip
+*.7z
+backup/
+backups/
+node_modules/
+
+# Vídeos e áudios ficam no Google Drive
+*.mp4
+*.mov
+*.wav
+*.mp3
+frames/
+
+# Producao do dia (arquivos gerados)
+producao/
+# Supabase: codigo e migracoes vao para o git; a pasta temporaria do CLI nao
+supabase/.temp/
+supabase/supabase/
+render/node_modules/
+render/frames/
+render/som/
+render/test/
+
+# Documentacao: fica so no PC por enquanto; sobe para o GitHub quando o Guilherme der o ok
+# (.claude/commands/start.md ja esta no git desde 20/12/2026)
+docs/
+
+# Acesso automatico ao painel (so neste PC)
+painel/acesso.local.js
+
+# Three.js empacotado (gerado por node render/3d/build.js)
+render/3d/three3d.js
