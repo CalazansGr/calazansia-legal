@@ -120,7 +120,7 @@ function cta(t0,palavra){if(T<t0)return;
   const kb=pop(t0+(palavra?2.4:0.3));if(kb>0){const seg2=T>t0+(palavra?3.2:1.1);
     ctx.save();ctx.translate(CX,palavra?1010:760);ctx.scale(kb,kb);
     rr(-260,-70,520,140,70,seg2?'#3a3a4a':DEST);txt(seg2?'SEGUINDO ✓':'SEGUIR',0,4,64,'#fff');ctx.restore();
-    if(T>t0+(palavra?3.6:1.5))txt('@guilhermecalazans.ia',CX,palavra?1160:910,44,TXT,'center',ESC)}}
+    if(T>t0+(palavra?3.6:1.5))txt('@calazans.ia',CX,palavra?1160:910,44,TXT,'center',ESC)}}
 
 // ===================== fundo =====================
 function fundo(){ctx.fillStyle=BG;ctx.fillRect(0,0,W,H)}

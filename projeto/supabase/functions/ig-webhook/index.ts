@@ -50,7 +50,7 @@ async function sendMsg(body: Record<string, unknown>) {
 // 2) toque no botao (ou qualquer resposta na DM): confere se a pessoa segue o perfil.
 //    Segue: manda a entrega (dm_text sem a abertura) e os links como botoes. Nao segue: pede para seguir,
 //    com botao para o perfil e "Ja segui" (confere de novo). Se a API nao disser, entrega (nao trava ninguem).
-const PERFIL = 'https://www.instagram.com/guilhermecalazans.ia/';
+const PERFIL = 'https://www.instagram.com/calazans.ia/';
 type Link = { label: string; url: string };
 const paragrafos = (t: string) => (t || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
 const soUrl = (l: string) => /^\s*(\S+\s)?https?:\/\/\S+\s*$/.test(l) && l.trim().split(/\s+/).length <= 2;
@@ -157,7 +157,7 @@ async function handleMessaging(m: any) {
   const f = await segue(de);
   try {
     if (f === false) {
-      await sendMsg({ recipient: { id: de }, message: botoes('Quase lá! 😉 O link é só pra quem me segue.\n\nMe segue aqui no @guilhermecalazans.ia e depois toca em "Já segui" que eu te mando na hora 👇',
+      await sendMsg({ recipient: { id: de }, message: botoes('Quase lá! 😉 O link é só pra quem me segue.\n\nMe segue aqui no @calazans.ia e depois toca em "Já segui" que eu te mando na hora 👇',
         [{ type: 'web_url', url: PERFIL, title: 'Seguir' }, { type: 'postback', title: 'Já segui ✅', payload: `LINK:${rule.id}` }]) });
       return;
     }

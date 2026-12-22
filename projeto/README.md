@@ -1,4 +1,4 @@
-# @guilhermecalazans.ia
+# @calazans.ia
 
 Repositório do projeto do perfil de conteúdo viral sobre IA, operado pelo Claude.
 
